@@ -43,6 +43,19 @@ Examples:
 
 Note on LDS capacity: A WGP has 128 KB of physical LDS (64 KB per CU). However, the architecture restricts a single workgroup to allocating a maximum of 64 KB. Therefore, tools like rocminfo and sysfs will report 64 KB (the software allocation limit per-workgroup, which corresponds to the per-CU physical size), but a WGP can physically fit two such 64 KB workgroups simultaneously. Occupancy bottlenecks on LDS only when the combined LDS requests of all active workgroups exceed the 128 KB per-WGP limit.
 
+## Measured Matrix-Instruction Peak
+
+The formula above prices one `16x16x16` matrix instruction per cycle per SIMD. Measured on this machine at the `2500 MHz` pin with a register-only loop (`~/tmp/torch-ggml-ops/peak/wmma_peak_probe.cpp`, four independent accumulators, twenty launches per reading, one to eight workgroups per WGP):
+
+| family | TFLOPS | share of the 51.2 TF formula |
+| --- | ---: | ---: |
+| integer `iu8` | `47.2` | `92 %` |
+| `bf16` | `47.4` | `93 %` |
+
+The two families are the same rate, which settles the question the kernel records kept as an assumption: an integer `iu8` body and a `bf16` body of the same instruction count are limited by the same ceiling, so moving a kernel between them trades decode work against shared-memory bytes rather than against matrix throughput. The `8 %` shortfall from the formula is issue overhead: the loop saturates at one instruction per SIMD per cycle from two workgroups per WGP on, and the reading is stable across the sweep (`46.2-47.2` TFLOPS).
+
+For calibration of the kernel records: the best measured body in the workspace reaches `37.95` TFLOPS (`80 %`, dense backward Q2_0), the grouped backward family `33.7-34.1` (`72 %`), and the grouped forward family `19.2-24.3` (`41-51 %`).
+
 ## WMMA Facts
 
 - Tile shape: `16x16 @ 16x16`
